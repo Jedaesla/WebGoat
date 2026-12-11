@@ -14,7 +14,7 @@ import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
-import io.jsonwebtoken.security.Keys;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -67,7 +67,7 @@ public class JWTRefreshEndpoint implements AssignmentEndpoint {
           "La variable JWT_SECRET_KEY es obligatoria y debe tener al menos 64 bytes.");
     }
     this.appPassword = appPassword;
-    this.jwtSigningKey = Keys.hmacShaKeyFor(jwtSecretKey.getBytes(StandardCharsets.UTF_8));
+    this.jwtSigningKey = new SecretKeySpec(jwtSecretKey.getBytes(StandardCharsets.UTF_8), "HmacSHA512");
   }
 
   @PostMapping(
@@ -75,7 +75,7 @@ public class JWTRefreshEndpoint implements AssignmentEndpoint {
       consumes = MediaType.APPLICATION_JSON_VALUE,
       produces = MediaType.APPLICATION_JSON_VALUE)
   @ResponseBody
-  public ResponseEntity> follow(
+  public ResponseEntity<?> follow(
       @RequestBody(required = false) Map<String, Object> json) {
     if (json == null) {
       return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
@@ -106,7 +106,7 @@ public class JWTRefreshEndpoint implements AssignmentEndpoint {
             .claim("user", user)
             .setIssuedAt(issuedAt)
             .setExpiration(expiration)
-            .signWith(jwtSigningKey, SignatureAlgorithm.HS512)
+            .signWith(SignatureAlgorithm.HS512, jwtSigningKey)
             .compact();
 
     // 5. Generación criptográfica del refresh token (256 bits) vinculado al usuario
@@ -133,7 +133,7 @@ public class JWTRefreshEndpoint implements AssignmentEndpoint {
       String rawToken = token.substring(7);
       // 6. parseClaimsJws() rechaza automáticamente tokens sin firma ("alg": "none")
       Jws<Claims> jws =
-          Jwts.parserBuilder().setSigningKey(jwtSigningKey).build().parseClaimsJws(rawToken);
+          Jwts.parser().setSigningKey(jwtSigningKey).parseClaimsJws(rawToken);
 
       String user = jws.getBody().get("user", String.class);
       if ("Tom".equals(user)) {
@@ -149,7 +149,7 @@ public class JWTRefreshEndpoint implements AssignmentEndpoint {
 
   @PostMapping("/JWT/refresh/newToken")
   @ResponseBody
-  public ResponseEntity> newToken(
+  public ResponseEntity<?> newToken(
       @RequestHeader(value = "Authorization", required = false) String token,
       @RequestBody(required = false) Map<String, Object> json) {
     if (token == null || !token.startsWith("Bearer ") || json == null) {
@@ -161,7 +161,7 @@ public class JWTRefreshEndpoint implements AssignmentEndpoint {
     try {
       // Verifica la firma incluso si el token ya expiró
       Jws<Claims> jws =
-          Jwts.parserBuilder().setSigningKey(jwtSigningKey).build().parseClaimsJws(rawToken);
+          Jwts.parser().setSigningKey(jwtSigningKey).parseClaimsJws(rawToken);
       user = jws.getBody().get("user", String.class);
     } catch (ExpiredJwtException e) {
       // Solo se confía en los claims si la firma criptográfica del token expirado es válida
